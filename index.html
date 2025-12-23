@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>WG VPN — Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root{ --bg:#0b1220; --card:#111a2b; --muted:#9fb2d0; --text:#e7eefc; --accent:#4da3ff; --bad:#ff4d6d; --ok:#41d37f; }
+    body{ margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+    .wrap{ max-width:1000px; margin:0 auto; padding:16px; }
+    .top{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+    .title{ font-size:22px; font-weight:900; }
+    .muted{ color:var(--muted); font-size:13px; }
+    .card{ background:var(--card); border:1px solid rgba(255,255,255,.06); border-radius:16px; padding:14px; box-shadow:0 8px 30px rgba(0,0,0,.25); }
+    .pill{ display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); }
+    .ok{ color:var(--ok); }
+    .bad{ color:var(--bad); }
+    .row{ display:flex; flex-wrap:wrap; gap:12px; }
+    .col{ flex:1; min-width:280px; }
+    input,select{ width:100%; padding:10px 12px; border-radius:12px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.04); color:var(--text); outline:none; }
+    label{ font-size:12px; color:var(--muted); display:block; margin:10px 0 6px; }
+    button{ padding:10px 12px; border:0; border-radius:12px; background:var(--accent); color:#001127; font-weight:800; cursor:pointer; }
+    button:disabled{ opacity:.55; cursor:not-allowed; }
+    .btn2{ background:rgba(255,255,255,.08); color:var(--text); }
+    .tabs{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+    .tab{ padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); color:var(--text); font-weight:800; cursor:pointer; }
+    .tab.active{ background:var(--accent); color:#001127; border-color:rgba(77,163,255,.5); }
+    .code{ font-family: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace; }
+    table{ width:100%; border-collapse:collapse; font-size:13px; }
+    th,td{ padding:10px; border-bottom:1px solid rgba(255,255,255,.08); text-align:left; vertical-align:top; }
+    .right{ text-align:right; }
+    .small{ font-size:12px; }
+    .danger{ background:rgba(255,77,109,.15); color:var(--text); border:1px solid rgba(255,77,109,.25); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <div class="title">WG VPN</div>
+      <div class="muted">Личный кабинет + админка (если ты админ).</div>
+    </div>
+    <div class="pill" id="statusPill"><span id="statusDot">●</span><span id="statusText">Не авторизован</span></div>
+  </div>
+
+  <div class="card" style="margin-bottom:12px">
+    <div class="row">
+      <div class="col">
+        <label>API base URL</label>
+        <input id="apiBase" placeholder="https://vpn.example.com/api" />
+        <div class="muted" style="margin-top:6px">Обычно это <span class="code">https://ваш_домен/api</span></div>
+      </div>
+      <div class="col">
+        <label>Действия</label>
+        <div class="row">
+          <button id="btnLogin">Войти через Telegram</button>
+          <button class="btn2" id="btnPing">Проверить API</button>
+        </div>
+        <div id="whoami" class="muted" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="account">Аккаунт</div>
+    <div class="tab" data-tab="devices">Устройства</div>
+    <div class="tab" data-tab="admin" id="adminTab" style="display:none">Админка</div>
+  </div>
+
+  <!-- ACCOUNT -->
+  <div class="card" id="tab-account">
+    <h3 style="margin:0 0 8px">Статус подписки</h3>
+    <div class="muted" id="subInfo">—</div>
+
+    <div class="row" style="margin-top:12px">
+      <div class="col">
+        <h3 style="margin:0 0 8px">Активировать/продлить подписку</h3>
+        <div class="muted">Введи код подписки (его выдает админ/после оплаты).</div>
+        <label>Код подписки</label>
+        <input id="subCode" placeholder="XXXXXXXXXX" />
+        <div class="row" style="margin-top:10px">
+          <button id="btnRedeemSub" disabled>Активировать</button>
+        </div>
+        <div class="muted" style="margin-top:8px" id="subMsg"></div>
+      </div>
+
+      <div class="col">
+        <h3 style="margin:0 0 8px">Получить код для Android</h3>
+        <div class="muted">Открой Android-приложение и введи этот код.</div>
+        <label>Регион</label>
+        <select id="regionSel"></select>
+        <label>Срок действия кода (минуты)</label>
+        <input id="devCodeTTL" type="number" min="1" value="30" />
+        <div class="row" style="margin-top:10px">
+          <button id="btnIssueDev" disabled>Выдать код</button>
+          <button class="btn2" id="btnCopyDev" disabled>Копировать</button>
+        </div>
+        <div class="muted" style="margin-top:8px">Код устройства: <span class="code" id="devCode">—</span></div>
+        <div class="muted small" id="devCodeHint"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DEVICES -->
+  <div class="card" id="tab-devices" style="display:none">
+    <div class="row" style="align-items:center">
+      <div class="col"><h3 style="margin:0">Мои устройства</h3><div class="muted">Ревок = сразу отключит устройство (peer удалится с ноды).</div></div>
+      <div class="col right"><button class="btn2" id="btnRefreshDevs" disabled>Обновить</button></div>
+    </div>
+    <div style="overflow:auto; margin-top:10px">
+      <table>
+        <thead>
+          <tr>
+            <th>Имя</th>
+            <th>Регион</th>
+            <th>IP</th>
+            <th>Создан</th>
+            <th>Статус</th>
+            <th class="right">Действия</th>
+          </tr>
+        </thead>
+        <tbody id="devBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ADMIN -->
+  <div class="card" id="tab-admin" style="display:none">
+    <h3 style="margin:0 0 8px">Админка</h3>
+    <div class="muted">Создание кодов подписки + пользователи + revoke/продления.</div>
+
+    <div class="row" style="margin-top:12px">
+      <div class="col">
+        <h4 style="margin:0 0 8px">Создать код подписки</h4>
+        <label>План</label>
+        <select id="admPlan">
+          <option value="pro">pro</option>
+          <option value="free">free</option>
+          <option value="family">family</option>
+        </select>
+        <div class="row">
+          <div class="col">
+            <label>Дней</label>
+            <input id="admDays" type="number" min="1" value="30" />
+          </div>
+          <div class="col">
+            <label>Лимит устройств</label>
+            <input id="admDevLimit" type="number" min="1" value="3" />
+          </div>
+        </div>
+        <label>Разрешенные регионы (через запятую, пусто = все)</label>
+        <input id="admRegions" placeholder="de,nl,pl" />
+        <label>Код истекает через (часы)</label>
+        <input id="admExpH" type="number" min="0" value="168" />
+        <div class="row" style="margin-top:10px">
+          <button id="btnCreateSub" disabled>Создать</button>
+          <button class="btn2" id="btnRefreshSub" disabled>Список</button>
+        </div>
+        <div class="muted" style="margin-top:8px">Новый код: <span class="code" id="admNewCode">—</span></div>
+      </div>
+
+      <div class="col">
+        <h4 style="margin:0 0 8px">Последние коды подписки</h4>
+        <div style="overflow:auto; max-height:320px">
+          <table>
+            <thead><tr><th>Код</th><th>План</th><th>Дней</th><th>Устр.</th><th>Реализован</th></tr></thead>
+            <tbody id="subCodesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <div class="col">
+        <h4 style="margin:0 0 8px">Пользователи</h4>
+        <label>Поиск (tg id / username / имя)</label>
+        <input id="userSearch" placeholder="например: 123456789 или ivan" />
+        <div class="row" style="margin-top:10px">
+          <button class="btn2" id="btnSearchUsers" disabled>Найти</button>
+        </div>
+        <div style="overflow:auto; max-height:360px; margin-top:10px">
+          <table>
+            <thead><tr><th>Пользователь</th><th>План</th><th>Девайсы</th><th>До</th><th class="right">Открыть</th></tr></thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="col">
+        <h4 style="margin:0 0 8px">Карточка пользователя</h4>
+        <div class="muted" id="userCard">Выбери пользователя в списке слева.</div>
+        <div id="userCardActions" style="display:none">
+          <div class="row">
+            <div class="col">
+              <label>Продлить (дней)</label>
+              <input id="extendDays" type="number" min="1" value="30" />
+            </div>
+            <div class="col">
+              <label>Лимит устройств</label>
+              <input id="setDevLimit" type="number" min="1" value="3" />
+            </div>
+          </div>
+          <label>План</label>
+          <select id="setPlan">
+            <option value="pro">pro</option>
+            <option value="free">free</option>
+            <option value="family">family</option>
+          </select>
+          <label>Allowed regions (через запятую, пусто = все)</label>
+          <input id="setAllowedRegions" placeholder="de,nl" />
+          <div class="row" style="margin-top:10px">
+            <button id="btnExtend" class="btn2">Продлить</button>
+            <button id="btnSetPlan" class="btn2">Сохранить</button>
+          </div>
+
+          <h4 style="margin:14px 0 8px">Устройства пользователя</h4>
+          <div style="overflow:auto; max-height:240px">
+            <table>
+              <thead><tr><th>Имя</th><th>Регион</th><th>IP</th><th>Статус</th><th class="right">Revoke</th></tr></thead>
+              <tbody id="userDevsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="muted" style="margin-top:14px">
+    ⚠️ VPN используй законно. Для платежей подключай провайдера и выдавай коды подписки после оплаты.
+  </div>
+</div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg){ tg.expand(); tg.setHeaderColor("#0b1220"); tg.setBackgroundColor("#0b1220"); }
+
+const $ = (id)=>document.getElementById(id);
+const state = {
+  userToken:null,
+  adminToken:null,
+  me:null,
+  regions:[],
+  selectedUserId:null,
+};
+
+function apiBase(){
+  let u = $("apiBase").value.trim();
+  u = u.replace(/\/+$/,'');
+  return u;
+}
+
+function setStatus(ok,text){
+  $("statusText").textContent = text;
+  $("statusDot").style.color = ok ? "var(--ok)" : "var(--bad)";
+  $("statusPill").style.borderColor = ok ? "rgba(65,211,127,.35)" : "rgba(255,77,109,.35)";
+}
+
+function fmt(ts){ if(!ts) return "—"; const d = new Date(ts); return d.toLocaleString(); }
+
+function toCSV(arr){ return (arr||[]).join(','); }
+function parseCSV(s){
+  s = (s||'').trim();
+  if(!s) return [];
+  return s.split(',').map(x=>x.trim()).filter(Boolean);
+}
+
+async function ping(){
+  const base = apiBase();
+  if(!base) return alert("Укажи API base URL");
+  const r = await fetch(base+"/healthz");
+  const j = await r.json().catch(()=>({}));
+  alert("healthz: "+r.status+" "+JSON.stringify(j));
+}
+
+async function login(){
+  const base = apiBase();
+  if(!base) return alert("Укажи API base URL");
+  if(!tg) return alert("Открой мини-аппу внутри Telegram");
+  const initData = tg.initData;
+  if(!initData) return alert("Telegram initData пустой");
+
+  $("btnLogin").disabled = true;
+  try{
+    // user auth
+    const r = await fetch(base+"/v1/auth/tg",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({init_data:initData})});
+    const j = await r.json();
+    if(!r.ok) throw new Error(j?.error||"auth_failed");
+    state.userToken = j.token;
+    state.me = j.user;
+
+    // try admin auth (optional)
+    state.adminToken = null;
+    const ar = await fetch(base+"/v1/admin/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({init_data:initData})});
+    const aj = await ar.json().catch(()=>({}));
+    if(ar.ok){ state.adminToken = aj.token; }
+
+    setStatus(true, state.adminToken? "Вошли (админ)" : "Вошли");
+    $("whoami").textContent = "tgUser="+(tg.initDataUnsafe?.user?.id||"—") + (state.me?.username? (" @"+state.me.username):"");
+
+    // enable buttons
+    $("btnRedeemSub").disabled = false;
+    $("btnIssueDev").disabled = false;
+    $("btnRefreshDevs").disabled = false;
+
+    // admin UI
+    if(state.adminToken){
+      $("adminTab").style.display = "block";
+      $("btnCreateSub").disabled = false;
+      $("btnRefreshSub").disabled = false;
+      $("btnSearchUsers").disabled = false;
+      await refreshSubCodes();
+      await searchUsers();
+    } else {
+      $("adminTab").style.display = "none";
+    }
+
+    await loadRegions();
+    await refreshMe();
+    await refreshDevices();
+
+    if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+  }catch(e){
+    setStatus(false,"Не авторизован");
+    state.userToken = null; state.adminToken = null;
+    $("whoami").textContent = "Ошибка: "+e.message;
+    if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
+    alert("Login error: "+e.message);
+  }finally{
+    $("btnLogin").disabled = false;
+  }
+}
+
+async function loadRegions(){
+  const base = apiBase();
+  const r = await fetch(base+"/v1/regions");
+  const j = await r.json().catch(()=>[]);
+  if(!r.ok) return;
+  state.regions = j;
+  const sel = $("regionSel");
+  sel.innerHTML = "";
+  j.forEach((rg)=>{
+    const opt = document.createElement("option");
+    opt.value = rg.id;
+    opt.textContent = rg.name + " ("+rg.id+")";
+    sel.appendChild(opt);
+  });
+  if(state.me?.default_region){ sel.value = state.me.default_region; }
+}
+
+async function refreshMe(){
+  if(!state.userToken) return;
+  const base = apiBase();
+  const r = await fetch(base+"/v1/me",{headers:{"Authorization":"Bearer "+state.userToken}});
+  const j = await r.json();
+  if(!r.ok){ $("subInfo").textContent = "Ошибка: "+(j?.error||r.status); return; }
+  state.me = j.user;
+  const active = j.active_devices;
+  const exp = state.me.expires_at ? fmt(state.me.expires_at) : "без срока";
+  const expired = j.expired;
+  const lim = state.me.device_limit || 0;
+  const limText = lim>0 ? `${active}/${lim}` : `${active}/∞`;
+  const plan = state.me.plan_id || "—";
+  const regs = (state.me.allowed_regions && state.me.allowed_regions.length) ? state.me.allowed_regions.join(',') : "все";
+  $("subInfo").innerHTML = `${expired?'<span class="bad">Истекла</span>':'<span class="ok">Активна</span>'} · план <b>${plan}</b> · до: <b>${exp}</b> · устройства: <b>${limText}</b> · регионы: <b>${regs}</b>`;
+}
+
+async function redeemSub(){
+  const base = apiBase();
+  const code = $("subCode").value.trim();
+  if(!code) return alert("Введи код");
+  const r = await fetch(base+"/v1/subscription/redeem",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.userToken},body:JSON.stringify({code})});
+  const j = await r.json();
+  if(!r.ok){ $("subMsg").textContent = "Ошибка: "+(j?.error||r.status); return; }
+  $("subMsg").textContent = "OK: подписка обновлена.";
+  $("subCode").value = "";
+  await refreshMe();
+}
+
+async function issueDeviceCode(){
+  const base = apiBase();
+  const region_id = $("regionSel").value;
+  const ttl = parseInt($("devCodeTTL").value||"30",10);
+  const r = await fetch(base+"/v1/codes/device",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.userToken},body:JSON.stringify({region_id, expires_in_minutes: ttl})});
+  const j = await r.json();
+  if(!r.ok){
+    alert("Ошибка: "+(j?.error||r.status));
+    return;
+  }
+  $("devCode").textContent = j.code;
+  $("btnCopyDev").disabled = false;
+  $("devCodeHint").textContent = "Действителен до: "+fmt(j.expires_at);
+  if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+}
+
+async function copyDeviceCode(){
+  const c = $("devCode").textContent;
+  if(!c || c==='—') return;
+  try{
+    await navigator.clipboard.writeText(c);
+    if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+    alert("Скопировано");
+  }catch(e){
+    alert("Не удалось скопировать: "+e.message);
+  }
+}
+
+async function refreshDevices(){
+  if(!state.userToken) return;
+  const base = apiBase();
+  const r = await fetch(base+"/v1/devices",{headers:{"Authorization":"Bearer "+state.userToken}});
+  const j = await r.json();
+  if(!r.ok){ alert("devices error: "+(j?.error||r.status)); return; }
+  const body = $("devBody");
+  body.innerHTML = "";
+  j.forEach(dev=>{
+    const tr = document.createElement("tr");
+    const st = dev.revoked ? '<span class="bad">revoked</span>' : '<span class="ok">active</span>';
+    tr.innerHTML = `
+      <td>${escapeHtml(dev.name)}</td>
+      <td>${escapeHtml(dev.region_id||'—')}</td>
+      <td class="code">${escapeHtml(dev.address||'—')}</td>
+      <td>${fmt(dev.created_at)}</td>
+      <td>${st}</td>
+      <td class="right">${dev.revoked ? '' : `<button class="danger" data-revoke="${dev.id}">Revoke</button>`}</td>
+    `;
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('button[data-revoke]').forEach(btn=>{
+    btn.onclick = ()=> revokeDevice(btn.getAttribute('data-revoke'));
+  });
+  await refreshMe();
+}
+
+async function revokeDevice(device_id){
+  if(!confirm("Revoke устройство?")) return;
+  const base = apiBase();
+  const r = await fetch(base+"/v1/devices/revoke",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.userToken},body:JSON.stringify({device_id})});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) return alert("Ошибка: "+(j?.error||r.status));
+  await refreshDevices();
+}
+
+// --- ADMIN ---
+async function createSubCode(){
+  const base = apiBase();
+  const plan_id = $("admPlan").value;
+  const days = parseInt($("admDays").value||"30",10);
+  const device_limit = parseInt($("admDevLimit").value||"3",10);
+  const expires_in_hours = parseInt($("admExpH").value||"0",10);
+  const allowed_regions = parseCSV($("admRegions").value);
+
+  const r = await fetch(base+"/v1/admin/subscription_codes/create",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.adminToken},body:JSON.stringify({plan_id, days, device_limit, expires_in_hours, allowed_regions})});
+  const j = await r.json();
+  if(!r.ok) return alert("Ошибка: "+(j?.error||r.status));
+  $("admNewCode").textContent = j.code;
+  await refreshSubCodes();
+}
+
+async function refreshSubCodes(){
+  const base = apiBase();
+  const r = await fetch(base+"/v1/admin/subscription_codes",{headers:{"Authorization":"Bearer "+state.adminToken}});
+  const j = await r.json();
+  if(!r.ok) return;
+  const body = $("subCodesBody");
+  body.innerHTML = "";
+  (j.codes||[]).forEach(c=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="code">${escapeHtml(c.code)}</td><td>${escapeHtml(c.plan_id||'')}</td><td>${c.days||''}</td><td>${c.device_limit||''}</td><td>${c.redeemed_at?'✅':'—'}</td>`;
+    body.appendChild(tr);
+  });
+}
+
+async function searchUsers(){
+  const base = apiBase();
+  const q = $("userSearch").value.trim();
+  const r = await fetch(base+"/v1/admin/users?q="+encodeURIComponent(q),{headers:{"Authorization":"Bearer "+state.adminToken}});
+  const j = await r.json();
+  if(!r.ok) return;
+  const body = $("usersBody");
+  body.innerHTML = "";
+  (j.users||[]).forEach(u=>{
+    const name = (u.username?('@'+u.username+' '):'') + [u.first_name,u.last_name].filter(Boolean).join(' ');
+    const exp = u.expires_at ? fmt(u.expires_at) : 'без срока';
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>
+        <div class="code">${escapeHtml(u.id)}</div>
+        <div class="muted small">tg=${escapeHtml(u.tg_user_id||'')} ${escapeHtml(name)}</div>
+      </td>
+      <td>${escapeHtml(u.plan_id||'')}</td>
+      <td>${u.device_limit||''}</td>
+      <td>${exp}</td>
+      <td class="right"><button class="btn2" data-open="${u.id}">Открыть</button></td>
+    `;
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('button[data-open]').forEach(btn=>{
+    btn.onclick = ()=> openUser(btn.getAttribute('data-open'));
+  });
+}
+
+async function openUser(id){
+  state.selectedUserId = id;
+  const base = apiBase();
+  const r = await fetch(base+"/v1/admin/users/"+encodeURIComponent(id),{headers:{"Authorization":"Bearer "+state.adminToken}});
+  const j = await r.json();
+  if(!r.ok) return alert("Ошибка: "+(j?.error||r.status));
+  const u = j.user;
+  const devs = j.devices||[];
+
+  const exp = u.expires_at ? fmt(u.expires_at) : 'без срока';
+  const regs = (u.allowed_regions && u.allowed_regions.length) ? u.allowed_regions.join(',') : 'все';
+  $("userCard").innerHTML = `
+    <div class="code">${escapeHtml(u.id)}</div>
+    <div class="muted small">tg=${escapeHtml(u.tg_user_id||'')} ${escapeHtml(u.username?('@'+u.username):'')}</div>
+    <div style="margin-top:8px">План: <b>${escapeHtml(u.plan_id||'')}</b></div>
+    <div>Лимит устройств: <b>${u.device_limit||''}</b></div>
+    <div>Регионы: <b>${escapeHtml(regs)}</b></div>
+    <div>До: <b>${escapeHtml(exp)}</b></div>
+  `;
+  $("userCardActions").style.display = "block";
+
+  $("setPlan").value = u.plan_id || 'pro';
+  $("setDevLimit").value = u.device_limit || 3;
+  $("setAllowedRegions").value = (u.allowed_regions && u.allowed_regions.length) ? u.allowed_regions.join(',') : '';
+
+  const body = $("userDevsBody");
+  body.innerHTML = "";
+  devs.forEach(d=>{
+    const tr = document.createElement("tr");
+    const st = d.revoked ? '<span class="bad">revoked</span>' : '<span class="ok">active</span>';
+    tr.innerHTML = `<td>${escapeHtml(d.name)}</td><td>${escapeHtml(d.region_id||'')}</td><td class="code">${escapeHtml(d.address||'')}</td><td>${st}</td><td class="right">${d.revoked?'':`<button class="danger" data-admrevoke="${d.id}">Revoke</button>`}</td>`;
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('button[data-admrevoke]').forEach(btn=>{
+    btn.onclick = ()=> adminRevokeDevice(btn.getAttribute('data-admrevoke'));
+  });
+}
+
+async function adminExtend(){
+  const id = state.selectedUserId;
+  if(!id) return;
+  const base = apiBase();
+  const days = parseInt($("extendDays").value||"30",10);
+  const r = await fetch(base+"/v1/admin/users/"+encodeURIComponent(id)+"/extend",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.adminToken},body:JSON.stringify({days})});
+  const j = await r.json();
+  if(!r.ok) return alert("Ошибка: "+(j?.error||r.status));
+  await openUser(id);
+  await searchUsers();
+}
+
+async function adminSetPlan(){
+  const id = state.selectedUserId;
+  if(!id) return;
+  const base = apiBase();
+  const plan_id = $("setPlan").value;
+  const device_limit = parseInt($("setDevLimit").value||"0",10);
+  const allowed_regions = parseCSV($("setAllowedRegions").value);
+  const r = await fetch(base+"/v1/admin/users/"+encodeURIComponent(id)+"/set_plan",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.adminToken},body:JSON.stringify({plan_id, device_limit, allowed_regions})});
+  const j = await r.json();
+  if(!r.ok) return alert("Ошибка: "+(j?.error||r.status));
+  await openUser(id);
+  await searchUsers();
+}
+
+async function adminRevokeDevice(device_id){
+  const id = state.selectedUserId;
+  if(!id) return;
+  if(!confirm("Revoke устройство?")) return;
+  const base = apiBase();
+  const r = await fetch(base+"/v1/admin/users/"+encodeURIComponent(id)+"/revoke_device",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+state.adminToken},body:JSON.stringify({device_id})});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) return alert("Ошибка: "+(j?.error||r.status));
+  await openUser(id);
+  await searchUsers();
+}
+
+function escapeHtml(s){
+  s = String(s||'');
+  return s.replace(/[&<>"']/g, (c)=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+
+// tabs
+function selectTab(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.tab[data-tab="'+name+'"]').forEach(t=>t.classList.add('active'));
+  $("tab-account").style.display = (name==="account")?"block":"none";
+  $("tab-devices").style.display = (name==="devices")?"block":"none";
+  $("tab-admin").style.display = (name==="admin")?"block":"none";
+}
+
+document.querySelectorAll('.tab').forEach(t=>{
+  t.onclick = ()=> selectTab(t.getAttribute('data-tab'));
+});
+
+$("btnPing").onclick = ping;
+$("btnLogin").onclick = login;
+$("btnRedeemSub").onclick = redeemSub;
+$("btnIssueDev").onclick = issueDeviceCode;
+$("btnCopyDev").onclick = copyDeviceCode;
+$("btnRefreshDevs").onclick = refreshDevices;
+$("btnCreateSub").onclick = createSubCode;
+$("btnRefreshSub").onclick = refreshSubCodes;
+$("btnSearchUsers").onclick = searchUsers;
+$("btnExtend").onclick = adminExtend;
+$("btnSetPlan").onclick = adminSetPlan;
+
+setStatus(false,"Не авторизован");
+if (!$("apiBase").value.trim()){
+  try { $("apiBase").value = (location.origin + '/api'); } catch(e) {}
+}
+</script>
+</body>
+</html>
